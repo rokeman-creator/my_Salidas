@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ruleta de Salidas</title>
+
+  <!-- Meta tags para PWA y móviles (Android / iOS) -->
+  <meta name="description" content="Ruleta dinámica de opciones de salida con restricciones por mes y gestión en JSON." />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ruleta Salidas" />
+
+  <!-- Icono SVG en línea para pestaña y PWA -->
+  <link rel="icon" id="app-favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%230f172a'/%3E%3Ccircle cx='96' cy='96' r='68' fill='%231e293b' stroke='%23f59e0b' stroke-width='8'/%3E%3Cpath d='M96 96 L96 28 A68 68 0 0 1 164 96 Z' fill='%23f43f5e'/%3E%3Cpath d='M96 96 L164 96 A68 68 0 0 1 96 164 Z' fill='%233b82f6'/%3E%3Cpath d='M96 96 L96 164 A68 68 0 0 1 28 96 Z' fill='%2310b981'/%3E%3Cpath d='M96 96 L28 96 A68 68 0 0 1 96 28 Z' fill='%23f59e0b'/%3E%3Ccircle cx='96' cy='96' r='18' fill='%230f172a' stroke='%23fff' stroke-width='4'/%3E%3Cpolygon points='96,12 84,34 108,34' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" id="app-apple-icon" href="" />
+
+  <!-- Manifest dinámico (se inyecta mediante JS con Blob URL) -->
+  <link rel="manifest" id="pwa-manifest" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 55%, #020617 100%);
+      min-height: 100vh;
+    }
+    /* Animación suave para modales */
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.9) translateY(10px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop-in {
+      animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    /* Scrollbar sutil */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 999px;
+    }
+    /* Indicador superior de la ruleta */
+    .wheel-pointer {
+      filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.6));
+    }
+    /* Lienzo de confeti sobre toda la pantalla */
+    #confettiCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 60;
+    }
+  </style>
+</head>
+<body class="text-slate-100 antialiased selection:bg-amber-500 selection:text-slate-950">
+
+  <!-- Lienzo de confeti para celebrar el resultado -->
+  <canvas id="confettiCanvas"></canvas>
+
+  <!-- Contenedor principal -->
+  <div class="max-w-3xl mx-auto px-4 py-5 pb-16">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-rose-500 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+          <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 3v9l6.36 6.36M12 12L5.64 18.36M12 12H3"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight bg-gradient-to-r from-amber-300 via-orange-300 to-rose-400 bg-clip-text text-transparent">
+            Ruleta de Salidas
+          </h1>
+          <p class="text-xs text-slate-400">Opciones dinámicas con restricción por mes (JSON)</p>
+        </div>
+      </div>
+
+      <!-- Acciones rápidas en header -->
+      <div class="flex items-center gap-2">
+        <!-- Botón de sonido -->
+        <button id="soundToggleBtn" type="button" title="Activar/desactivar sonido"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-xs font-medium transition active:scale-95">
+          <span id="soundIcon">🔊</span>
+          <span id="soundLabel" class="hidden sm:inline">Sonido ON</span>
+        </button>
+
+        <!-- Botón instalar PWA (Android) -->
+        <button id="installPwaBtn" type="button"
+          class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold transition active:scale-95">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 18h16"></path>
+          </svg>
+          <span>Instalar App</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Sección de Filtro por Mes -->
+    <section class="mb-5 bg-slate-900/75 backdrop-blur border border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <label class="flex items-center gap-2.5 cursor-pointer select-none">
+          <input id="filterToggle" type="checkbox" checked class="sr-only peer" />
+          <div class="w-11 h-6 bg-slate-700 rounded-full peer peer-checked:bg-amber-500 relative transition-colors">
+            <div class="w-4 h-4 bg-white rounded-full absolute top-1 left-1 peer-checked:translate-x-5 transition-transform"></div>
+          </div>
+          <span class="text-sm font-semibold text-slate-200">Filtrar por mes</span>
+        </label>
+
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+          <select id="monthSelect"
+            class="flex-1 sm:w-48 bg-slate-800 border border-slate-700 text-slate-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500/60">
+          </select>
+          <button id="currentMonthBtn" type="button"
+            class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-amber-300 whitespace-nowrap transition active:scale-95">
+            Mes actual
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-2.5 flex items-center justify-between text-xs text-slate-400">
+        <span id="activeCountLabel">Cargando opciones...</span>
+        <span id="monthStatusBadge" class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium"></span>
+      </div>
+    </section>
+
+    <!-- Sección principal: La Ruleta -->
+    <main class="flex flex-col items-center mb-6">
+      <div class="relative w-full max-w-[360px] sm:max-w-[400px] aspect-square flex items-center justify-center">
+        <!-- Puntero superior fijo -->
+        <div class="wheel-pointer absolute -top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+          <svg width="36" height="40" viewBox="0 0 36 40">
+            <path d="M18 38 L4 8 Q18 0 32 8 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="3" stroke-linejoin="round" />
+            <circle cx="18" cy="11" r="4" fill="#f59e0b" />
+          </svg>
+        </div>
+
+        <!-- Halo decorativo -->
+        <div class="absolute inset-2 rounded-full bg-gradient-to-tr from-amber-500/15 via-transparent to-rose-500/15 blur-xl pointer-events-none"></div>
+
+        <!-- Canvas de la Ruleta -->
+        <canvas id="wheelCanvas" class="w-full h-full relative z-10 rounded-full shadow-2xl shadow-black/60"></canvas>
+
+        <!-- Botón central GIRAR -->
+        <button id="spinBtnCenter" type="button"
+          class="absolute z-20 w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-b from-amber-400 to-orange-600 text-slate-950 font-black text-sm sm:text-base tracking-wide shadow-[0_0_0_6px_#0f172a,0_10px_25px_rgba(0,0,0,0.6)] hover:brightness-110 active:scale-95 transition flex flex-col items-center justify-center leading-tight">
+          <span>GIRAR</span>
+        </button>
+      </div>
+
+      <!-- Botón principal debajo de la ruleta para mejor alcance táctil -->
+      <div class="mt-5 flex items-center gap-3 w-full max-w-xs">
+        <button id="spinBtnMain" type="button"
+          class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-slate-950 font-extrabold text-base shadow-lg shadow-orange-500/25 hover:brightness-110 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed">
+          🎲 ¡Girar la ruleta!
+        </button>
+      </div>
+    </main>
+
+    <!-- Panel inferior con pestañas: Opciones | JSON | Guía Android -->
+    <section class="bg-slate-900/80 backdrop-blur border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
+      <!-- Barra de pestañas -->
+      <div class="flex border-b border-slate-800 bg-slate-950/50">
+        <button data-tab="options" class="tab-btn flex-1 py-3.5 text-xs sm:text-sm font-bold text-amber-400 border-b-2 border-amber-400 transition">
+          Opciones (<span id="totalOptionsBadge">0</span>)
+        </button>
+        <button data-tab="json" class="tab-btn flex-1 py-3.5 text-xs sm:text-sm font-semibold text-slate-400 border-b-2 border-transparent hover:text-slate-200 transition">
+          Datos JSON
+        </button>
+        <button data-tab="android" class="tab-btn flex-1 py-3.5 text-xs sm:text-sm font-semibold text-slate-400 border-b-2 border-transparent hover:text-slate-200 transition">
+          App Android
+        </button>
+      </div>
+
+      <!-- Contenido Tab 1: CRUD Opciones -->
+      <div id="tab-options" class="tab-panel p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-base font-bold text-slate-100">Administrar salidas</h2>
+          <button id="openAddModalBtn" type="button"
+            class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold transition active:scale-95 shadow-md shadow-amber-500/20">
+            + Nueva salida
+          </button>
+        </div>
+
+        <!-- Lista dinámica de opciones -->
+        <div id="optionsList" class="space-y-2.5"></div>
+      </div>
+
+      <!-- Contenido Tab 2: Importar / Exportar / Editor JSON -->
+      <div id="tab-json" class="tab-panel p-4 sm:p-5 hidden">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-100">Base de datos en JSON</h2>
+            <p class="text-xs text-slate-400">Se guarda automáticamente en tu navegador (localStorage).</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="exportJsonBtn" type="button"
+              class="px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-semibold transition active:scale-95">
+              ⬇ Descargar salidas.json
+            </button>
+            <label class="px-3.5 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-300 text-xs font-semibold transition cursor-pointer active:scale-95">
+              ⬆ Importar .json
+              <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <label for="rawJsonTextarea" class="block text-xs font-semibold text-slate-400 mb-1.5">Editor JSON en vivo</label>
+        <textarea id="rawJsonTextarea" rows="12" spellcheck="false"
+          class="w-full bg-slate-950 border border-slate-700 rounded-2xl p-3.5 text-xs font-mono text-emerald-300 focus:outline-none focus:ring-2 focus:ring-amber-500/60 leading-relaxed"></textarea>
+
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="applyJsonBtn" type="button"
+              class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition active:scale-95">
+              Guardar cambios JSON
+            </button>
+            <button id="copyJsonBtn" type="button"
+              class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition active:scale-95">
+              Copiar JSON
+            </button>
+          </div>
+          <button id="resetDefaultsBtn" type="button"
+            class="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-medium transition active:scale-95">
+            Restaurar ejemplos
+          </button>
+        </div>
+      </div>
+
+      <!-- Contenido Tab 3: Instrucciones Android PWA -->
+      <div id="tab-android" class="tab-panel p-4 sm:p-5 hidden space-y-4">
+        <div class="flex items-start gap-3 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30">
+          <span class="text-xl">📱</span>
+          <div>
+            <h3 class="text-sm font-bold text-emerald-300">Instalar en Android como App (PWA)</h3>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+              Esta página incluye un <code class="bg-slate-800 px-1.5 py-0.5 rounded text-amber-300">manifest.json</code> dinámico e iconos SVG para que puedas usarla en pantalla completa sin la barra del navegador.
+            </p>
+          </div>
+        </div>
+
+        <ol class="space-y-3 text-xs sm:text-sm text-slate-300 list-decimal list-inside leading-relaxed">
+          <li>
+            Sube este archivo HTML a cualquier servidor con <strong>HTTPS</strong> (por ejemplo: <em>GitHub Pages, Netlify, Vercel o tu propio hosting</em>). Los navegadores Android exigen HTTPS para instalar PWAs.
+          </li>
+          <li>
+            Abre el enlace en <strong>Google Chrome para Android</strong>.
+          </li>
+          <li>
+            Toca el botón verde <strong>"Instalar App"</strong> en la parte superior, o presiona el menú de <strong>⋮ (tres puntos)</strong> en la esquina superior derecha de Chrome.
+          </li>
+          <li>
+            Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>. ¡Listo! Aparecerá en tu cajón de apps.
+          </li>
+        </ol>
+
+        <div class="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 text-xs text-slate-400">
+          <strong class="text-slate-200 block mb-1">💡 Consejo para respaldar tus datos:</strong>
+          Como todo se guarda localmente en tu dispositivo, usa el botón <strong>"Descargar salidas.json"</strong> en la pestaña <em>Datos JSON</em> si quieres compartir tu lista con amigos o pasarla a otro celular.
+        </div>
+      </div>
+    </section>
+
+    <footer class="mt-6 text-center text-xs text-slate-500">
+      Ruleta de Salidas • 100% local y dinámica con JSON
+    </footer>
+  </div>
+
+  <!-- MODAL: Ganador -->
+  <div id="winnerModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="animate-pop-in w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-700 p-6 text-center shadow-2xl relative overflow-hidden">
+      <div id="winnerAccentBar" class="absolute top-0 left-0 right-0 h-2 bg-amber-500"></div>
+      <div class="text-4xl mb-2">🎉</div>
+      <p class="text-xs font-bold uppercase tracking-widest text-amber-400 mb-1">¡La ruleta eligió!</p>
+      <h2 id="winnerTitle" class="text-2xl font-black text-white mb-2 leading-tight"></h2>
+      <p id="winnerDescription" class="text-sm text-slate-300 bg-slate-800/80 rounded-2xl p-3 mb-3 leading-relaxed"></p>
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-slate-300 mb-5">
+        <span>📅</span>
+        <span id="winnerMonths"></span>
+      </div>
+      <div class="flex gap-2">
+        <button id="spinAgainBtn" type="button"
+          class="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition active:scale-95">
+          Girar otra vez
+        </button>
+        <button id="closeWinnerBtn" type="button"
+          class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition active:scale-95">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Agregar / Editar Opción -->
+  <div id="formModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="animate-pop-in w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="formModalTitle" class="text-lg font-bold text-white">Nueva salida</h2>
+        <button id="closeFormModalBtn" type="button" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center">✕</button>
+      </div>
+
+      <form id="optionForm" class="space-y-4">
+        <input type="hidden" id="editIdInput" />
+
+        <div>
+          <label for="titleInput" class="block text-xs font-semibold text-slate-300 mb-1">Nombre de la salida *</label>
+          <input id="titleInput" type="text" required maxlength="50" placeholder="Ej: Salida a las albercas"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60" />
+        </div>
+
+        <div>
+          <label for="descInput" class="block text-xs font-semibold text-slate-300 mb-1">Descripción</label>
+          <textarea id="descInput" rows="2" maxlength="200" placeholder="Ej: Parque 87, llevar traje de baño"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60"></textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="startMonthInput" class="block text-xs font-semibold text-slate-300 mb-1">Mes inicio</label>
+            <select id="startMonthInput"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60">
+            </select>
+          </div>
+          <div>
+            <label for="endMonthInput" class="block text-xs font-semibold text-slate-300 mb-1">Mes fin</label>
+            <select id="endMonthInput"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60">
+            </select>
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-400 -mt-2">
+          💡 Puedes cruzar el año (ej. <strong>Noviembre</strong> a <strong>Enero</strong>).
+        </p>
+
+        <div>
+          <label for="colorInput" class="block text-xs font-semibold text-slate-300 mb-1">Color en la ruleta</label>
+          <div class="flex items-center gap-2">
+            <input id="colorInput" type="color" value="#f59e0b"
+              class="w-12 h-10 rounded-xl bg-slate-800 border border-slate-700 cursor-pointer p-1" />
+            <div id="colorPalette" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+
+        <div class="flex gap-2 pt-2">
+          <button type="submit"
+            class="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition active:scale-95">
+            Guardar opción
+          </button>
+          <button id="cancelFormBtn" type="button"
+            class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition active:scale-95">
+            Cancelar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Notificación Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] hidden px-4 py-2.5 rounded-2xl bg-slate-800 border border-slate-600 text-white text-xs sm:text-sm font-medium shadow-2xl">
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. CONFIGURACIÓN, CONSTANTES Y DATOS POR DEFECTO
+     * =========================================================================
+     */
+    const STORAGE_KEY = 'ruleta_salidas_opciones_v1';
+    const SOUND_KEY = 'ruleta_salidas_sonido_v1';
+
+    const MONTHS = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+
+    const PALETTE = [
+      '#f43f5e', '#f97316', '#f59e0b', '#10b981',
+      '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899',
+      '#14b8a6', '#eab308'
+    ];
+
+    // Datos iniciales pre-cargados con los ejemplos solicitados
+    const DEFAULT_OPTIONS = [
+      {
+        id: 'opt-albercas',
+        title: 'Salida a las albercas',
+        description: 'Parque 87',
+        startMonth: 6,
+        endMonth: 9,
+        color: '#06b6d4'
+      },
+      {
+        id: 'opt-sanpedro',
+        title: 'Salida a San Pedro',
+        description: 'De noviembre a enero posadas también',
+        startMonth: 6,
+        endMonth: 12,
+        color: '#f43f5e'
+      },
+      {
+        id: 'opt-cine',
+        title: 'Ida al cine',
+        description: 'Película de estreno con palomitas y nachos',
+        startMonth: 1,
+        endMonth: 12,
+        color: '#8b5cf6'
+      },
+      {
+        id: 'opt-tacos',
+        title: 'Tacos y paseo',
+        description: 'Ir por unos tacos ricos y dar la vuelta por la ciudad',
+        startMonth: 1,
+        endMonth: 12,
+        color: '#f59e0b'
+      },
+      {
+        id: 'opt-cafe',
+        title: 'Café y postre',
+        description: 'Tarde tranquila platicando en una cafetería bonita',
+        startMonth: 1,
+        endMonth: 12,
+        color: '#10b981'
+      }
+    ];
+
+    /**
+     * =========================================================================
+     * 2. ESTADO DE LA APLICACIÓN
+     * =========================================================================
+     */
+    const currentSystemMonth = new Date().getMonth() + 1; // 1 a 12
+    let options = [];
+    let selectedMonth = currentSystemMonth;
+    let filterByMonth = true;
+    let soundEnabled = localStorage.getItem(SOUND_KEY) !== 'false';
+
+    // Estado de animación de la ruleta
+    let currentAngle = 0;
+    let isSpinning = false;
+    let lastSliceIndex = -1;
+    let deferredPrompt = null;
+
+    // Contexto Web Audio API (sin archivos externos)
+    let audioCtx = null;
+
+    /**
+     * =========================================================================
+     * 3. REGISTRO DINÁMICO DE MANIFEST PWA (PARA INSTALAR EN ANDROID)
+     * =========================================================================
+     */
+    (function setupDynamicPWA() {
+      const svgIcon = document.getElementById('app-favicon').href;
+      document.getElementById('app-apple-icon').href = svgIcon;
+
+      const manifestObj = {
+        name: 'Ruleta de Salidas',
+        short_name: 'Ruleta Salidas',
+        description: 'Ruleta dinámica de opciones de salida con restricciones por mes en JSON.',
+        start_url: window.location.href.split('#')[0],
+        display: 'standalone',
+        background_color: '#0f172a',
+        theme_color: '#0f172a',
+        orientation: 'portrait',
+        icons: [
+          {
+            src: svgIcon,
+            sizes: '192x192',
+            type: 'image/svg+xml',
+            purpose: 'any maskable'
+          },
+          {
+            src: svgIcon,
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any maskable'
+          }
+        ]
+      };
+
+      const blob = new Blob([JSON.stringify(manifestObj)], { type: 'application/json' });
+      const manifestURL = URL.createObjectURL(blob);
+      document.getElementById('pwa-manifest').setAttribute('href', manifestURL);
+    })();
+
+    // Capturar evento nativo de instalación en Chrome Android
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      const installBtn = document.getElementById('installPwaBtn');
+      installBtn.classList.add('ring-2', 'ring-emerald-400/60');
+    });
+
+    document.getElementById('installPwaBtn').addEventListener('click', async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === 'accepted') {
+          showToast('¡Instalando Ruleta de Salidas!');
+        }
+        deferredPrompt = null;
+      } else {
+        // Cambiar a la pestaña con las instrucciones manuales para Android
+        switchTab('android');
+        showToast('Sigue estos pasos en Chrome Android para instalarla.');
+      }
+    });
+
+    /**
+     * =========================================================================
+     * 4. FUNCIONES DE UTILIDAD Y SONIDO (WEB AUDIO API)
+     * =========================================================================
+     */
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playTickSound() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(180, audioCtx.currentTime + 0.04);
+        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.045);
+      } catch (e) {}
+    }
+
+    function playWinSound() {
+      if (!soundEnabled || !audioCtx) return;
+      try {
+        const notes = [523.25, 659.25, 783.99, 1046.5]; // Do - Mi - Sol - Do
+        notes.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          const start = audioCtx.currentTime + idx * 0.09;
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.12, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(start);
+          osc.stop(start + 0.36);
+        });
+      } catch (e) {}
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2800);
+    }
+
+    function generateId() {
+      return 'opt-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    }
+
+    /**
+     * Comprueba si una opción está activa en el mes indicado.
+     * Soporta rangos que cruzan el año, ej. Noviembre (11) a Enero (1).
+     */
+    function isOptionActiveInMonth(option, month) {
+      const start = Number(option.startMonth);
+      const end = Number(option.endMonth);
+      if (start <= end) {
+        return month >= start && month <= end;
+      }
+      // Cruce de año (ej: 11 a 1 -> activo en 11, 12 y 1)
+      return month >= start || month <= end;
+    }
+
+    function formatMonthRange(start, end) {
+      const s = Number(start);
+      const e = Number(end);
+      if (s === 1 && e === 12) return 'Todo el año';
+      if (s === e) return MONTHS[s - 1];
+      return `${MONTHS[s - 1]} – ${MONTHS[e - 1]}`;
+    }
+
+    function getActiveOptions() {
+      if (!filterByMonth) return options;
+      return options.filter((opt) => isOptionActiveInMonth(opt, selectedMonth));
+    }
+
+    /**
+     * =========================================================================
+     * 5. PERSISTENCIA EN LOCALSTORAGE (JSON)
+     * =========================================================================
+     */
+    function loadOptions() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            options = parsed;
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('Error leyendo localStorage, usando datos por defecto.', err);
+      }
+      options = structuredClone(DEFAULT_OPTIONS);
+      saveOptions();
+    }
+
+    function saveOptions() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(options, null, 2));
+      syncJsonEditor();
+    }
+
+    function syncJsonEditor() {
+      const textarea = document.getElementById('rawJsonTextarea');
+      textarea.value = JSON.stringify(options, null, 2);
+    }
+
+    /**
+     * =========================================================================
+     * 6. DIBUJO DE LA RULETA EN CANVAS Y ANIMACIÓN
+     * =========================================================================
+     */
+    const wheelCanvas = document.getElementById('wheelCanvas');
+    const ctx = wheelCanvas.getContext('2d');
+
+    function resizeWheelCanvas() {
+      const rect = wheelCanvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      wheelCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      wheelCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawWheel();
+    }
+
+    function drawWheel() {
+      const rect = wheelCanvas.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+      const cx = width / 2;
+      const cy = height / 2;
+      const radius = Math.min(cx, cy) - 8;
+
+      ctx.clearRect(0, 0, width, height);
+
+      const active = getActiveOptions();
+
+      // Anillo exterior
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#334155';
+      ctx.stroke();
+
+      if (active.length === 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 15px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Sin opciones en este mes', cx, cy - 10);
+        ctx.font = '400 12px Inter, sans-serif';
+        ctx.fillText('Agrega una o desactiva el filtro', cx, cy + 14);
+        return;
+      }
+
+      const sliceAngle = (Math.PI * 2) / active.length;
+
+      active.forEach((opt, i) => {
+        const startAngle = currentAngle + i * sliceAngle;
+        const endAngle = startAngle + sliceAngle;
+
+        // Rebanada
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, startAngle, endAngle);
+        ctx.closePath();
+        ctx.fillStyle = opt.color || PALETTE[i % PALETTE.length];
+        ctx.fill();
+
+        // Borde separador
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#0f172a';
+        ctx.stroke();
+
+        // Texto dentro de la rebanada
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(startAngle + sliceAngle / 2);
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(0,0,0,0.45)';
+        ctx.shadowBlur = 4;
+
+        const fontSize = active.length > 10 ? 11 : active.length > 6 ? 12.5 : 14;
+        ctx.font = `700 ${fontSize}px Inter, sans-serif`;
+
+        let label = opt.title;
+        if (label.length > 20) label = label.slice(0, 18) + '…';
+        ctx.fillText(label, radius - 18, 0);
+        ctx.restore();
+      });
+
+      // Pines decorativos alrededor del borde
+      const pinCount = Math.max(active.length, 12);
+      for (let i = 0; i < pinCount; i++) {
+        const angle = currentAngle + (i * Math.PI * 2) / pinCount;
+        const px = cx + Math.cos(angle) * (radius + 1);
+        const py = cy + Math.sin(angle) * (radius + 1);
+        ctx.beginPath();
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+      }
+    }
+
+    function spinWheel() {
+      const active = getActiveOptions();
+      if (isSpinning || active.length === 0) return;
+
+      initAudio();
+      isSpinning = true;
+      updateSpinButtonsState();
+
+      const sliceAngle = (Math.PI * 2) / active.length;
+      const randomExtraTurns = (5 + Math.random() * 4) * Math.PI * 2;
+      const startAngle = currentAngle;
+      const targetAngle = startAngle + randomExtraTurns + Math.random() * Math.PI * 2;
+      const duration = 4200; // 4.2 segundos
+      const startTime = performance.now();
+
+      function easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+      }
+
+      function animate(now) {
+        const elapsed = now - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+        currentAngle = startAngle + (targetAngle - startAngle) * easeOutCubic(progress);
+
+        // Detectar cambio de rebanada bajo el puntero superior (-90°) para sonido tick
+        const pointerAngle = (-Math.PI / 2 - currentAngle) % (Math.PI * 2);
+        const normalized = (pointerAngle + Math.PI * 2) % (Math.PI * 2);
+        const currentSlice = Math.floor(normalized / sliceAngle) % active.length;
+        if (currentSlice !== lastSliceIndex) {
+          lastSliceIndex = currentSlice;
+          playTickSound();
+        }
+
+        drawWheel();
+
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          isSpinning = false;
+          updateSpinButtonsState();
+          const winner = active[currentSlice];
+          showWinnerModal(winner);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    function updateSpinButtonsState() {
+      const activeCount = getActiveOptions().length;
+      const disabled = isSpinning || activeCount === 0;
+      document.getElementById('spinBtnMain').disabled = disabled;
+      document.getElementById('spinBtnCenter').disabled = disabled;
+    }
+
+    /**
+     * =========================================================================
+     * 7. CONFETI DE CELEBRACIÓN
+     * =========================================================================
+     */
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const cCtx = confettiCanvas.getContext('2d');
+    let confettiParticles = [];
+    let confettiAnimId = null;
+
+    function launchConfetti() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+      confettiParticles = Array.from({ length: 110 }, () => ({
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2 - 40,
+        vx: (Math.random() - 0.5) * 16,
+        vy: Math.random() * -14 - 4,
+        size: Math.random() * 8 + 4,
+        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        rotation: Math.random() * 360,
+        vr: (Math.random() - 0.5) * 12,
+        alpha: 1
+      }));
+
+      if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+
+      function update() {
+        cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiParticles.forEach((p) => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.35; // gravedad
+          p.rotation += p.vr;
+          p.alpha -= 0.008;
+
+          if (p.alpha > 0) {
+            cCtx.save();
+            cCtx.globalAlpha = Math.max(0, p.alpha);
+            cCtx.translate(p.x, p.y);
+            cCtx.rotate((p.rotation * Math.PI) / 180);
+            cCtx.fillStyle = p.color;
+            cCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+            cCtx.restore();
+          }
+        });
+
+        confettiParticles = confettiParticles.filter((p) => p.alpha > 0 && p.y < window.innerHeight + 20);
+        if (confettiParticles.length > 0) {
+          confettiAnimId = requestAnimationFrame(update);
+        } else {
+          cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        }
+      }
+      requestAnimationFrame(update);
+    }
+
+    /**
+     * =========================================================================
+     * 8. RENDERIZADO DE UI (LISTA, CONTADORES, MODALES)
+     * =========================================================================
+     */
+    function renderAll() {
+      const active = getActiveOptions();
+      document.getElementById('totalOptionsBadge').textContent = options.length;
+      document.getElementById('activeCountLabel').textContent =
+        filterByMonth
+          ? `${active.length} de ${options.length} opciones disponibles en ${MONTHS[selectedMonth - 1]}`
+          : `Mostrando todas las opciones (${options.length})`;
+
+      const statusBadge = document.getElementById('monthStatusBadge');
+      statusBadge.textContent = filterByMonth ? MONTHS[selectedMonth - 1] : 'Sin filtro';
+
+      renderOptionsList();
+      updateSpinButtonsState();
+      drawWheel();
+    }
+
+    function renderOptionsList() {
+      const container = document.getElementById('optionsList');
+      container.innerHTML = '';
+
+      if (options.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-8 text-slate-400 text-sm">
+            No hay opciones registradas. ¡Agrega la primera!
+          </div>`;
+        return;
+      }
+
+      options.forEach((opt) => {
+        const isActive = isOptionActiveInMonth(opt, selectedMonth);
+        const item = document.createElement('div');
+        item.className = `flex items-start justify-between gap-3 p-3.5 rounded-2xl border transition ${
+          isActive || !filterByMonth
+            ? 'bg-slate-800/70 border-slate-700'
+            : 'bg-slate-900/60 border-slate-800 opacity-60'
+        }`;
+
+        item.innerHTML = `
+          <div class="flex items-start gap-3 min-w-0">
+            <span class="w-3.5 h-3.5 rounded-full mt-1 shrink-0 shadow" style="background:${opt.color || '#f59e0b'}"></span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-sm font-bold text-white truncate">${escapeHtml(opt.title)}</h3>
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                  isActive
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-slate-800 text-slate-400 border border-slate-700'
+                }">
+                  ${formatMonthRange(opt.startMonth, opt.endMonth)}
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5 leading-relaxed">${escapeHtml(opt.description || 'Sin descripción')}</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <button data-edit="${opt.id}" type="button" title="Editar"
+              class="p-2 rounded-xl bg-slate-700/60 hover:bg-slate-600 text-slate-200 text-xs transition active:scale-95">
+              ✏️
+            </button>
+            <button data-delete="${opt.id}" type="button" title="Eliminar"
+              class="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-xs transition active:scale-95">
+              🗑️
+            </button>
+          </div>
+        `;
+
+        container.appendChild(item);
+      });
+
+      // Eventos editar/eliminar
+      container.querySelectorAll('[data-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => openEditModal(btn.dataset.edit));
+      });
+      container.querySelectorAll('[data-delete]').forEach((btn) => {
+        btn.addEventListener('click', () => deleteOption(btn.dataset.delete));
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function showWinnerModal(opt) {
+      playWinSound();
+      launchConfetti();
+      document.getElementById('winnerTitle').textContent = opt.title;
+      document.getElementById('winnerDescription').textContent = opt.description || '¡Prepárate para salir!';
+      document.getElementById('winnerMonths').textContent = formatMonthRange(opt.startMonth, opt.endMonth);
+      document.getElementById('winnerAccentBar').style.background = opt.color || '#f59e0b';
+
+      const modal = document.getElementById('winnerModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeWinnerModal() {
+      const modal = document.getElementById('winnerModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    /**
+     * =========================================================================
+     * 9. CRUD (AGREGAR, EDITAR, ELIMINAR)
+     * =========================================================================
+     */
+    function openAddModal() {
+      document.getElementById('formModalTitle').textContent = 'Nueva salida';
+      document.getElementById('editIdInput').value = '';
+      document.getElementById('titleInput').value = '';
+      document.getElementById('descInput').value = '';
+      document.getElementById('startMonthInput').value = 1;
+      document.getElementById('endMonthInput').value = 12;
+      document.getElementById('colorInput').value = PALETTE[options.length % PALETTE.length];
+
+      const modal = document.getElementById('formModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openEditModal(id) {
+      const opt = options.find((o) => o.id === id);
+      if (!opt) return;
+
+      document.getElementById('formModalTitle').textContent = 'Editar salida';
+      document.getElementById('editIdInput').value = opt.id;
+      document.getElementById('titleInput').value = opt.title;
+      document.getElementById('descInput').value = opt.description || '';
+      document.getElementById('startMonthInput').value = opt.startMonth;
+      document.getElementById('endMonthInput').value = opt.endMonth;
+      document.getElementById('colorInput').value = opt.color || '#f59e0b';
+
+      const modal = document.getElementById('formModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeFormModal() {
+      const modal = document.getElementById('formModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function deleteOption(id) {
+      options = options.filter((o) => o.id !== id);
+      saveOptions();
+      renderAll();
+      showToast('Opción eliminada');
+    }
+
+    /**
+     * =========================================================================
+     * 10. PESTAÑAS E IMPORTACIÓN / EXPORTACIÓN JSON
+     * =========================================================================
+     */
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('text-amber-400', active);
+        btn.classList.toggle('border-amber-400', active);
+        btn.classList.toggle('text-slate-400', !active);
+        btn.classList.toggle('border-transparent', !active);
+      });
+
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
+      });
+
+      if (tabName === 'json') syncJsonEditor();
+    }
+
+    function exportJsonFile() {
+      const blob = new Blob([JSON.stringify(options, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'salidas.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Descargando salidas.json');
+    }
+
+    function validateAndApplyJson(rawText) {
+      try {
+        const parsed = JSON.parse(rawText);
+        if (!Array.isArray(parsed)) {
+          throw new Error('El JSON debe ser un arreglo [] de opciones.');
+        }
+        const cleaned = parsed.map((item, idx) => ({
+          id: item.id || generateId(),
+          title: String(item.title || `Opción ${idx + 1}`).trim(),
+          description: String(item.description || '').trim(),
+          startMonth: Math.min(12, Math.max(1, Number(item.startMonth) || 1)),
+          endMonth: Math.min(12, Math.max(1, Number(item.endMonth) || 12)),
+          color: /^#[0-9a-fA-F]{6}$/.test(item.color) ? item.color : PALETTE[idx % PALETTE.length]
+        }));
+        options = cleaned;
+        saveOptions();
+        renderAll();
+        showToast(`¡JSON actualizado! (${options.length} opciones)`);
+      } catch (err) {
+        showToast('Error en JSON: ' + err.message);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 11. INICIALIZACIÓN Y EVENTOS
+     * =========================================================================
+     */
+    function populateMonthSelects() {
+      const selects = [
+        document.getElementById('monthSelect'),
+        document.getElementById('startMonthInput'),
+        document.getElementById('endMonthInput')
+      ];
+      selects.forEach((select) => {
+        select.innerHTML = MONTHS.map((m, idx) => `<option value="${idx + 1}">${m}</option>`).join('');
+      });
+      document.getElementById('monthSelect').value = selectedMonth;
+    }
+
+    function populateColorPalette() {
+      const paletteDiv = document.getElementById('colorPalette');
+      paletteDiv.innerHTML = PALETTE.map(
+        (c) => `<button type="button" data-color="${c}" class="w-7 h-7 rounded-lg border border-white/15 hover:scale-110 transition" style="background:${c}"></button>`
+      ).join('');
+      paletteDiv.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.getElementById('colorInput').value = btn.dataset.color;
+        });
+      });
+    }
+
+    function updateSoundUI() {
+      document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
+      document.getElementById('soundLabel').textContent = soundEnabled ? 'Sonido ON' : 'Sonido OFF';
+    }
+
+    window.addEventListener('load', () => {
+      loadOptions();
+      populateMonthSelects();
+      populateColorPalette();
+      updateSoundUI();
+      syncJsonEditor();
+      resizeWheelCanvas();
+      renderAll();
+
+      // Eventos de resize para que el canvas siempre se vea nítido
+      window.addEventListener('resize', resizeWheelCanvas);
+
+      // Sonido toggle
+      document.getElementById('soundToggleBtn').addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        localStorage.setItem(SOUND_KEY, soundEnabled);
+        updateSoundUI();
+      });
+
+      // Filtro por mes
+      document.getElementById('filterToggle').addEventListener('change', (e) => {
+        filterByMonth = e.target.checked;
+        document.getElementById('monthSelect').disabled = !filterByMonth;
+        renderAll();
+      });
+      document.getElementById('monthSelect').addEventListener('change', (e) => {
+        selectedMonth = Number(e.target.value);
+        renderAll();
+      });
+      document.getElementById('currentMonthBtn').addEventListener('click', () => {
+        selectedMonth = currentSystemMonth;
+        filterByMonth = true;
+        document.getElementById('filterToggle').checked = true;
+        document.getElementById('monthSelect').disabled = false;
+        document.getElementById('monthSelect').value = selectedMonth;
+        renderAll();
+      });
+
+      // Girar ruleta
+      document.getElementById('spinBtnMain').addEventListener('click', spinWheel);
+      document.getElementById('spinBtnCenter').addEventListener('click', spinWheel);
+
+      // Modal ganador
+      document.getElementById('closeWinnerBtn').addEventListener('click', closeWinnerModal);
+      document.getElementById('spinAgainBtn').addEventListener('click', () => {
+        closeWinnerModal();
+        spinWheel();
+      });
+
+      // Modal formulario CRUD
+      document.getElementById('openAddModalBtn').addEventListener('click', openAddModal);
+      document.getElementById('closeFormModalBtn').addEventListener('click', closeFormModal);
+      document.getElementById('cancelFormBtn').addEventListener('click', closeFormModal);
+      document.getElementById('optionForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = document.getElementById('editIdInput').value;
+        const newObj = {
+          id: id || generateId(),
+          title: document.getElementById('titleInput').value.trim(),
+          description: document.getElementById('descInput').value.trim(),
+          startMonth: Number(document.getElementById('startMonthInput').value),
+          endMonth: Number(document.getElementById('endMonthInput').value),
+          color: document.getElementById('colorInput').value
+        };
+
+        if (id) {
+          const idx = options.findIndex((o) => o.id === id);
+          if (idx !== -1) options[idx] = newObj;
+          showToast('Salida actualizada');
+        } else {
+          options.push(newObj);
+          showToast('Nueva salida agregada');
+        }
+        saveOptions();
+        closeFormModal();
+        renderAll();
+      });
+
+      // Pestañas
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      // JSON actions
+      document.getElementById('exportJsonBtn').addEventListener('click', exportJsonFile);
+      document.getElementById('applyJsonBtn').addEventListener('click', () => {
+        validateAndApplyJson(document.getElementById('rawJsonTextarea').value);
+      });
+      document.getElementById('copyJsonBtn').addEventListener('click', () => {
+        const textarea = document.getElementById('rawJsonTextarea');
+        textarea.select();
+        document.execCommand('copy');
+        showToast('JSON copiado al portapapeles');
+      });
+      document.getElementById('importJsonInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => validateAndApplyJson(reader.result);
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+      document.getElementById('resetDefaultsBtn').addEventListener('click', () => {
+        options = structuredClone(DEFAULT_OPTIONS);
+        saveOptions();
+        renderAll();
+        showToast('Ejemplos restaurados');
+      });
+    });
+  </script>
+</body>
+</html>
