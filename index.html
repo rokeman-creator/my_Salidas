@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Ruleta de Salidas</title>
+  <link rel="manifest" href="./manifest.json" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .app { max-width: 960px; margin: 0 auto; display: grid; gap: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h1, h2 { margin: 0 0 10px; font-size: 1.15rem; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    select, input, textarea, button {
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 0.95rem;
+    }
+    button { cursor: pointer; background: var(--accent); color: #0f172a; font-weight: 700; border: none; }
+    button.sec { background: #334155; color: var(--text); }
+    .wheel-wrap { position: relative; width: 280px; height: 280px; margin: 12px auto; }
+    .pointer {
+      position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
+      width: 0; height: 0; border-left: 12px solid transparent;
+      border-right: 12px solid transparent; border-top: 24px solid #facc15; z-index: 2;
+    }
+    canvas { width: 100%; height: 100%; border-radius: 50%; transition: transform 3.2s cubic-bezier(0.17, 0.67, 0.12, 0.99); }
+    .result { text-align: center; min-height: 52px; padding: 8px; border-radius: 10px; background: rgba(15,23,42,.6); }
+    textarea { width: 100%; min-height: 150px; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+    ul { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+    li { display: flex; justify-content: space-between; gap: 8px; background: rgba(15,23,42,.5); padding: 8px 10px; border-radius: 8px; font-size: 0.88rem; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card row" style="justify-content: space-between;">
+      <div>
+        <h1>Ruleta de Salidas</h1>
+        <div class="muted">Filtra opciones por mes y guarda el catálogo en JSON (localStorage).</div>
+      </div>
+      <div class="row">
+        <label class="muted" for="mesActual">Mes:</label>
+        <select id="mesActual"></select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="wheel-wrap">
+          <div class="pointer"></div>
+          <canvas id="wheel" width="280" height="280"></canvas>
+        </div>
+        <div class="row" style="justify-content: center;">
+          <button id="btnGirar">Girar ruleta</button>
+        </div>
+        <div class="result" id="resultado" style="margin-top: 12px;">
+          <span class="muted">Elige un mes y gira.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Agregar opción</h2>
+        <div class="row" style="margin-bottom: 8px;">
+          <input id="nombre" placeholder="Ej. Salida a las albercas" style="flex: 1 1 180px;" />
+          <input id="desc" placeholder="Ej. Parque 87" style="flex: 1 1 140px;" />
+        </div>
+        <div class="row" style="margin-bottom: 10px;">
+          <label class="muted">De:</label>
+          <select id="mesInicio"></select>
+          <label class="muted">A:</label>
+          <select id="mesFin"></select>
+          <button id="btnAgregar">Guardar</button>
+        </div>
+
+        <ul id="lista"></ul>
+
+        <h2 style="margin-top: 14px;">JSON (editar / importar / exportar)</h2>
+        <textarea id="jsonBox"></textarea>
+        <div class="row" style="margin-top: 8px;">
+          <button id="btnAplicarJson" class="sec">Aplicar JSON</button>
+          <button id="btnExportar" class="sec">Descargar JSON</button>
+          <button id="btnReset" class="sec">Restaurar ejemplo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    const STORAGE_KEY = 'ruleta_salidas_json_v1';
+    const DEFAULT_DATA = [
+      { id: 1, nombre: 'Salida a las albercas', descripcion: 'Parque 87', inicio: 5, fin: 8 },
+      { id: 2, nombre: 'Salida a San Pedro', descripcion: 'De noviembre a enero posadas también', inicio: 5, fin: 0 }
+    ];
+    const PALETTE = ['#38bdf8','#22c55e','#f59e0b','#a855f7','#ef4444','#14b8a6','#ec4899'];
+
+    const mesActualEl = document.getElementById('mesActual');
+    const mesInicioEl = document.getElementById('mesInicio');
+    const mesFinEl = document.getElementById('mesFin');
+    const wheel = document.getElementById('wheel');
+    const ctx = wheel.getContext('2d');
+    const jsonBox = document.getElementById('jsonBox');
+    const listaEl = document.getElementById('lista');
+    const resultadoEl = document.getElementById('resultado');
+
+    let opciones = cargarDatos();
+    let rotacion = 0;
+    let girando = false;
+
+    function cargarDatos() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_DATA);
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : structuredClone(DEFAULT_DATA);
+      } catch {
+        return structuredClone(DEFAULT_DATA);
+      }
+    }
+
+    function guardarDatos() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(opciones, null, 2));
+      jsonBox.value = JSON.stringify(opciones, null, 2);
+      renderLista();
+      renderRueda();
+    }
+
+    function enRangoMes(mes, inicio, fin) {
+      if (inicio <= fin) return mes >= inicio && mes <= fin;
+      return mes >= inicio || mes <= fin; // soporta rangos que cruzan diciembre -> enero
+    }
+
+    function opcionesValidas() {
+      const m = Number(mesActualEl.value);
+      return opciones.filter((o) => enRangoMes(m, Number(o.inicio), Number(o.fin)));
+    }
+
+    function renderLista() {
+      listaEl.innerHTML = '';
+      opciones.forEach((o, idx) => {
+        const li = document.createElement('li');
+        li.innerHTML = `<div><strong>${o.nombre}</strong> <span class="muted">(${MESES[o.inicio]}–${MESES[o.fin]})</span><br><span class="muted">${o.descripcion || ''}</span></div>`;
+        const btn = document.createElement('button');
+        btn.textContent = 'Borrar';
+        btn.className = 'sec';
+        btn.onclick = () => {
+          opciones.splice(idx, 1);
+          guardarDatos();
+        };
+        li.appendChild(btn);
+        listaEl.appendChild(li);
+      });
+    }
+
+    function renderRueda() {
+      const validas = opcionesValidas();
+      const r = wheel.width / 2;
+      ctx.clearRect(0, 0, wheel.width, wheel.height);
+
+      if (!validas.length) {
+        ctx.fillStyle = '#334155';
+        ctx.beginPath(); ctx.arc(r, r, r - 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f8fafc'; ctx.textAlign = 'center';
+        ctx.fillText('Sin opciones este mes', r, r);
+        return;
+      }
+
+      const slice = (Math.PI * 2) / validas.length;
+      validas.forEach((item, i) => {
+        const start = i * slice;
+        const end = start + slice;
+        ctx.beginPath();
+        ctx.moveTo(r, r);
+        ctx.arc(r, r, r - 4, start, end);
+        ctx.fillStyle = PALETTE[i % PALETTE.length];
+        ctx.fill();
+
+        ctx.save();
+        ctx.translate(r, r);
+        ctx.rotate(start + slice / 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 12px system-ui';
+        ctx.textAlign = 'right';
+        ctx.fillText(item.nombre.slice(0, 18), r - 16, 4);
+        ctx.restore();
+      });
+    }
+
+    function poblarSelects() {
+      const hoyMes = new Date().getMonth();
+      MESES.forEach((nombre, i) => {
+        mesActualEl.add(new Option(nombre, i, i === hoyMes, i === hoyMes));
+        mesInicioEl.add(new Option(nombre, i));
+        mesFinEl.add(new Option(nombre, i));
+      });
+      mesInicioEl.value = 5;
+      mesFinEl.value = 8;
+    }
+
+    document.getElementById('btnAgregar').onclick = () => {
+      const nombre = document.getElementById('nombre').value.trim();
+      const descripcion = document.getElementById('desc').value.trim();
+      if (!nombre) return;
+      opciones.push({
+        id: Date.now(),
+        nombre,
+        descripcion,
+        inicio: Number(mesInicioEl.value),
+        fin: Number(mesFinEl.value)
+      });
+      document.getElementById('nombre').value = '';
+      document.getElementById('desc').value = '';
+      guardarDatos();
+    };
+
+    document.getElementById('btnGirar').onclick = () => {
+      if (girando) return;
+      const validas = opcionesValidas();
+      if (!validas.length) {
+        resultadoEl.innerHTML = '<span class="muted">No hay salidas disponibles para este mes.</span>';
+        return;
+      }
+      girando = true;
+      const idx = Math.floor(Math.random() * validas.length);
+      const sliceDeg = 360 / validas.length;
+      const targetAngle = 270 - (idx * sliceDeg + sliceDeg / 2);
+      rotacion += 360 * 5 + ((targetAngle - (rotacion % 360) + 360) % 360);
+      wheel.style.transform = `rotate(${rotacion}deg)`;
+
+      setTimeout(() => {
+        const chosen = validas[idx];
+        resultadoEl.innerHTML = `<strong>${chosen.nombre}</strong><br><span class="muted">${chosen.descripcion || 'Sin descripción'}</span>`;
+        girando = false;
+      }, 3250);
+    };
+
+    document.getElementById('btnAplicarJson').onclick = () => {
+      try {
+        const parsed = JSON.parse(jsonBox.value);
+        if (!Array.isArray(parsed)) throw new Error('Debe ser un arreglo JSON');
+        opciones = parsed;
+        guardarDatos();
+      } catch (e) {
+        alert('JSON inválido: ' + e.message);
+      }
+    };
+
+    document.getElementById('btnExportar').onclick = () => {
+      const blob = new Blob([JSON.stringify(opciones, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'salidas.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    document.getElementById('btnReset').onclick = () => {
+      opciones = structuredClone(DEFAULT_DATA);
+      guardarDatos();
+    };
+
+    mesActualEl.onchange = renderRueda;
+
+    poblarSelects();
+    guardarDatos();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
